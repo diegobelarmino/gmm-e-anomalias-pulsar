@@ -1,12 +1,17 @@
 # Auditoria da resolução oficial — GMM + anomalias
 
-Notebooks oficiais em
-[`rocketseat-education/Desenvolvimento-de-IA`](https://github.com/rocketseat-education/Desenvolvimento-de-IA/tree/HEAD/ia-para-produtos-desafio-nao-supervisionado-topicos-complementares):
+Commit auditado:
+[`cf423eb`](https://github.com/rocketseat-education/Desenvolvimento-de-IA/commit/cf423ebe87af550fc07054df215ec58a4596913a)
+(`ia-para-produtos-desafio-nao-supervisionado-topicos-complementares/`):
 
 - `desafio_gmm.ipynb` — clusterização das flores (Iris)
 - `desafio_deteccao_anomalia.ipynb` — LOF no Pulsar
 
-A auditoria usa execução própria dos mesmos dados e leitura do código dos notebooks.
+A auditoria usa execução própria dos mesmos dados, leitura do código dos notebooks e contagem
+automática (células, saídas, ocorrências de termos). No commit: o notebook de GMM tem 33 células
+(24 de código, 15 com saída) e **nenhuma** métrica de qualidade ou conclusão; o de detecção tem
+26 células (20 de código, 13 com saída), 7 usos de `df_churn` e 3 usos de `recall_score` — também
+sem conclusão.
 
 ## Achado 1 — o GMM maximiza o BIC
 
@@ -83,14 +88,38 @@ número compatível com os ~16,0% que a métrica invertida da oficial deixa pass
 
 ## Achado 4 — resíduos de cópia
 
-- o dataframe é chamado `df_churn` (o desafio é pulsar, não churn);
-- o notebook de GMM tem células de EDA de outro desafio (cosméticos), com `px.histogram` em
-  variáveis que não existem ali;
-- nenhum dos dois notebooks termina com conclusão.
+- no notebook de detecção, o dataframe é chamado `df_churn` (7 vezes) — o desafio é pulsar;
+- no notebook de GMM (célula 33) o comentário diz "Cruzar dados de inovacao, faturamento mensal e
+  clusters", sobra de outro desafio, embora o gráfico use pétala;
+- nenhum dos dois notebooks termina com conclusão;
+- nota: a versão em `HEAD` do notebook de GMM, baixada na primeira auditoria, tem células com
+  `df_cosmeticos` (variável inexistente ali) — resíduo que não está no commit `cf423eb`.
 
 ## Veredito
 
 O projeto é **mais completo e correto** que a resolução: os dois critérios centrais (BIC e recall)
 estão invertidos na oficial, e a avaliação não mede o que diz medir. Nossa entrega corrige os dois,
 usa Optuna corretamente, faz EDA, compara três modelos, mede generalização e interpreta as
-anomalias — além de 72 testes e CI em três versões do Python.
+anomalias — além de 79 testes e CI em três versões do Python.
+
+## Recursos que não existem no notebook oficial
+
+| Recurso | Onde |
+| --- | --- |
+| Varredura exaustiva BIC/AIC (40 modelos) | `gmm.varredura_gmm`, `gmm_bic_aic.png` |
+| Optuna minimizando BIC (livre e k=3) | `otimizacao.py`, `gmm_optuna.png` |
+| Alinhamento húngaro + ARI/NMI/acurácia/silhueta | `gmm.avaliar` |
+| Matriz de confusão do GMM alinhado | `gmm_confusao.png`, `gmm_confusao.csv` |
+| Médias dos componentes em cm | `gmm_componentes.csv` |
+| Confiança posterior das atribuições | `gmm_confianca.png` |
+| EDA formal das duas bases | `perfil.py`, figuras `gmm_iris_eda`, `pulsar_*` |
+| LOF + Isolation Forest + OneClassSVM com precisão, recall, F1, melhor F1, ROC-AUC, PR-AUC | `anomalias.comparar_modelos` |
+| Ponto de operação na prevalência real + varredura 2%–20% | `anomalias.varredura_contaminacao` |
+| Varredura de `n_neighbors` (5–50) | `anomalias.varredura_vizinhos` |
+| Matriz de confusão do melhor modelo + distribuição do score | `anomalias_confusao.png`, `anomalias_scores.png` |
+| Holdout 70/30 com escores de novidade | `anomalias.holdout` |
+| Teto supervisionado (Regressão logística e HistGradientBoosting) | `anomalias.baseline_supervisionado`, `baseline_supervisionado.csv` |
+| Perfil padronizado das anomalias | `anomalias_perfil.png` |
+| Relatório gerado + 14 CSVs + 15 figuras | `reports/` |
+| Notebook executável reexecutado na CI | `notebooks/desafio.ipynb` |
+| 79 testes + CI (3 versões) + Dependabot | `.github/workflows/` |

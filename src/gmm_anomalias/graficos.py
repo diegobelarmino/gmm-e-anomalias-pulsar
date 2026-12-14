@@ -42,6 +42,23 @@ def _salvar(fig: plt.Figure, caminho: Path) -> Path:
     return caminho
 
 
+def gmm_confusao(tabela: pd.DataFrame, caminho: Path) -> Path:
+    """Matriz de confusão do GMM alinhado (húngaro) contra as espécies reais."""
+    fig, ax = plt.subplots(figsize=(6.5, 5.2))
+    sns.heatmap(
+        tabela,
+        annot=True,
+        fmt="d",
+        cmap="Blues",
+        cbar_kws={"label": "flores"},
+        linewidths=0.5,
+        ax=ax,
+    )
+    ax.set_title("GMM (k=3) alinhado × espécies reais")
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
 def gmm_bic_aic(tabela: pd.DataFrame, k_bic: int, k_aic: int, caminho: Path) -> Path:
     """BIC e AIC por número de componentes, uma linha por tipo de covariância."""
     fig, eixos = plt.subplots(1, 2, figsize=(12, 4.2))
@@ -119,6 +136,47 @@ def gmm_confianca(probabilidade_maxima: np.ndarray, caminho: Path) -> Path:
     ax.set_title(f"Confiança da atribuição no GMM — {abaixo:.1f}% das flores abaixo de 0,9")
     ax.set_xlabel("probabilidade posterior máxima")
     ax.set_ylabel("flores")
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
+def anomalias_confusao(tabela: pd.DataFrame, caminho: Path) -> Path:
+    """Matriz de confusão do melhor modelo no ponto de operação."""
+    fig, ax = plt.subplots(figsize=(6.2, 4.8))
+    sns.heatmap(
+        tabela,
+        annot=True,
+        fmt="d",
+        cmap="Oranges",
+        cbar_kws={"label": "sinais"},
+        linewidths=0.5,
+        ax=ax,
+    )
+    ax.set_title("Isolation Forest no ponto de operação (contaminação = prevalência)")
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
+def anomalias_scores(scores: np.ndarray, y_true: np.ndarray, caminho: Path, modelo: str) -> Path:
+    """Distribuição do score de anomalia por classe (escala log no eixo y)."""
+    tabela = pd.DataFrame(
+        {"score": scores, "classe": ["pulsar" if v == 1 else "normal" for v in y_true]}
+    )
+    fig, ax = plt.subplots(figsize=(8.5, 4.6))
+    sns.histplot(
+        data=tabela,
+        x="score",
+        hue="classe",
+        bins=60,
+        stat="density",
+        common_norm=False,
+        alpha=0.45,
+        ax=ax,
+    )
+    ax.set_yscale("log")
+    ax.set_title(f"{modelo}: distribuição do score de anomalia por classe")
+    ax.set_xlabel("score de anomalia (maior = mais anômalo)")
+    ax.set_ylabel("densidade (log)")
     fig.tight_layout()
     return _salvar(fig, caminho)
 

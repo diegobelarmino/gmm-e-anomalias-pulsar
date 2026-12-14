@@ -25,6 +25,24 @@ medidas. Como o domínio tem 3 espécies, o recorte em k=3 também é reportado:
 | **GMM (domínio)** | **3** | **0,904** | **0,967** | 0,374 |
 | KMeans | 3 | 0,620 | 0,833 | 0,460 |
 
+Matriz de confusão do GMM (k=3) após o alinhamento húngaro — o único erro é a fronteira entre
+`versicolor` e `virginica`:
+
+| | previsto: setosa | previsto: versicolor | previsto: virginica |
+| --- | ---: | ---: | ---: |
+| real: setosa | 50 | 0 | 0 |
+| real: versicolor | 0 | 45 | 5 |
+| real: virginica | 0 | 0 | 50 |
+
+Médias dos componentes em cm (unidades originais): o componente de `setosa` tem pétala
+1,46 × 0,25 cm; os outros dois se separam por tamanho da sépala e comprimento da pétala.
+
+| Componente | sépala comp. | sépala larg. | pétala comp. | pétala larg. |
+| --- | ---: | ---: | ---: | ---: |
+| 1 (`setosa`) | 5,01 | 3,43 | 1,46 | 0,25 |
+| 2 (`virginica`) | 6,55 | 2,95 | 5,48 | 1,99 |
+| 3 (`versicolor`) | 5,92 | 2,78 | 4,21 | 1,30 |
+
 O **Optuna** (`TPESampler`, semente 42, 60 trials, minimizando BIC sem usar os rótulos) encontra o
 mesmo ótimo da grade exaustiva de 40 modelos:
 
@@ -48,6 +66,18 @@ No ponto de operação igual à prevalência (9,16%), precisão = recall por con
 perto de aleatório (0,56) porque pulsares **não são anomalias de densidade local** — são desvios
 globais, que o Isolation Forest captura. Em holdout 70/30 o Isolation Forest mantém ROC-AUC
 0,930 e F1 0,626: os scores generalizam.
+
+Matriz de confusão do Isolation Forest no ponto de operação (contaminação = prevalência):
+
+| | previsto: normal | previsto: pulsar |
+| --- | ---: | ---: |
+| real: normal | 15.692 | 567 |
+| real: pulsar | 567 | 1.072 |
+
+**Teto supervisionado** (mesmos 70/30, modelos que **usam** os rótulos no treino): Regressão
+logística ROC-AUC 0,975 / PR-AUC 0,925 e HistGradientBoosting 0,976 / 0,924. O melhor não
+supervisionado (Isolation Forest, 0,930) alcança 95,3% desse ROC-AUC — é o preço de não ter
+rótulos, e mostra que o resultado não supervisionado está perto do teto.
 
 ## Dataset e EDA
 
@@ -119,7 +149,7 @@ intervalo, coerente com ROC-AUC 0,56.
 
 ## Figuras
 
-Todas as 12 figuras ficam em [`reports/figuras/`](reports/figuras/) e são referenciadas com
+Todas as 15 figuras ficam em [`reports/figuras/`](reports/figuras/) e são referenciadas com
 legenda no [relatório](reports/relatorio.md).
 
 ### EDA — Iris
@@ -142,6 +172,10 @@ legenda no [relatório](reports/relatorio.md).
 
 ![Confiança](reports/figuras/gmm_confianca.png)
 
+### Matriz de confusão do GMM alinhado
+
+![Confusão GMM](reports/figuras/gmm_confusao.png)
+
 ### EDA — Pulsar
 
 ![Distribuições do Pulsar](reports/figuras/pulsar_distribuicoes.png)
@@ -151,6 +185,12 @@ legenda no [relatório](reports/relatorio.md).
 ### ROC e precisão-recall dos três modelos
 
 ![ROC/PR](reports/figuras/anomalias_roc_pr.png)
+
+### Matriz de confusão e score do melhor modelo (Isolation Forest)
+
+![Confusão anomalias](reports/figuras/anomalias_confusao.png)
+
+![Score por classe](reports/figuras/anomalias_scores.png)
 
 ### Pulsar no plano principal: classes reais e anomalias marcadas pelo LOF
 
@@ -205,12 +245,12 @@ src/gmm_anomalias/
   gmm.py         # varredura BIC/AIC, alinhamento húngaro, métricas
   otimizacao.py  # Optuna: busca de hiperparâmetros do GMM minimizando BIC
   anomalias.py   # LOF / IsolationForest / OneClassSVM, scores, métricas, holdout
-  graficos.py    # 12 figuras
+  graficos.py    # 15 figuras
   relatorio.py   # relatório em Markdown
   cli.py         # python -m gmm_anomalias
-tests/           # 72 testes, sem rede
+tests/           # 79 testes, sem rede
 notebooks/       # desafio.ipynb executado (saídas salvas)
-reports/         # relatório, 10 CSVs e 12 figuras (versionados)
+reports/         # relatório, 14 CSVs e 15 figuras (versionados)
 data/            # dataset oficial de pulsares
 docs/            # auditoria da resolução oficial
 ```

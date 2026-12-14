@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 
@@ -18,6 +19,8 @@ class Insumos:
     tipos_iris: pd.DataFrame
     descritivas_iris: pd.DataFrame
     distribuicao_iris: pd.DataFrame
+    confusao_gmm: pd.DataFrame
+    componentes_gmm: pd.DataFrame
     qualidade_pulsar: dict[str, int]
     tipos_pulsar: pd.DataFrame
     descritivas_pulsar: pd.DataFrame
@@ -42,6 +45,9 @@ class Insumos:
     vizinhos: pd.DataFrame
     perfil: pd.DataFrame
     prevalencia: float
+    confusao_anomalias: pd.DataFrame
+    baseline_supervisionado: pd.DataFrame
+    melhor_modelo: str
     figuras: dict[str, Path] = field(default_factory=dict)
     extras: dict[str, Any] = field(default_factory=dict)
 
@@ -93,6 +99,43 @@ def _tabela_qualidade(qualidade: dict[str, int]) -> str:
 def _tabela_optuna(tabela: pd.DataFrame, top: int = 5) -> str:
     colunas = ["trial", "n_components", "covariance_type", "reg_covar", "bic"]
     return _tabela(tabela.sort_values("bic").head(top), casas=3, colunas=colunas)
+
+
+def _tabela_com_indice(tabela: pd.DataFrame, casas: int = 0) -> str:
+    """Tabela Markdown preservando o índice (ex.: matrizes de confusão)."""
+    return _tabela(tabela.reset_index().rename(columns={"index": ""}), casas=casas)
+
+
+def _frase_confusao_gmm(insumos: Insumos) -> str:
+    matriz = insumos.confusao_gmm
+    valores = matriz.to_numpy()
+    acertos = int(np.trace(valores))
+    total = int(valores.sum())
+    fora = valores.copy()
+    np.fill_diagonal(fora, 0)
+    linha, coluna = np.unravel_index(int(np.argmax(fora)), fora.shape)
+    real = str(matriz.index[linha]).replace("real: ", "")
+    previsto = str(matriz.columns[coluna]).replace("previsto: ", "")
+    return (
+        f"O GMM acerta {acertos} de {total} flores ({_fmt(acertos / total * 100, 1)}%). O maior "
+        f"erro é {int(fora[linha, coluna])} flores de `{real}` previstas como `{previsto}` — a "
+        "confusão clássica entre as duas espécies que se sobrepõem."
+    )
+
+
+def _frase_supervisionado(insumos: Insumos) -> str:
+    supervisionado = insumos.baseline_supervisionado.iloc[0]
+    nao_supervisionado = insumos.comparacao.iloc[0]
+    proporcao = nao_supervisionado["roc_auc"] / supervisionado["roc_auc"] * 100
+    return (
+        f"O melhor modelo supervisionado ({supervisionado['modelo']}, que usa os rótulos no "
+        f"treino) atinge ROC-AUC {_fmt(supervisionado['roc_auc'])} e PR-AUC "
+        f"{_fmt(supervisionado['pr_auc'])}. O melhor não supervisionado "
+        f"({nao_supervisionado['modelo']}) fica em {_fmt(nao_supervisionado['roc_auc'])} e "
+        f"{_fmt(nao_supervisionado['pr_auc'])} — {_fmt(proporcao, 1)}% do ROC-AUC supervisionado. "
+        "A diferença é o preço de não ter rótulos; é o teto contra o qual o resultado não "
+        "supervisionado deve ser lido."
+    )
 
 
 def _fig(insumos: Insumos, chave: str, legenda: str, raiz: Path) -> str:
@@ -314,7 +357,19 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "flores com probabilidade ≥ 0,9. As flores na fronteira entre as duas espécies "
         "sobrepostas concentram a incerteza.",
         "",
+        "Matriz de confusão do GMM (k=3) depois do alinhamento húngaro:",
+        "",
+        _tabela_com_indice(insumos.confusao_gmm, casas=0),
+        "",
+        _frase_confusao_gmm(insumos),
+        "",
+        "Médias dos componentes em unidades originais (cm):",
+        "",
+        _tabela_com_indice(insumos.componentes_gmm, casas=2),
+        "",
         _fig(insumos, "gmm_pca", "PCA do Iris: clusters do GMM e espécies reais", raiz),
+        "",
+        _fig(insumos, "gmm_confusao", "Matriz de confusão do GMM alinhado", raiz),
         "",
         _fig(insumos, "gmm_confianca", "Distribuição da confiança da atribuição", raiz),
         "",
@@ -402,6 +457,38 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "OneClassSVM capturam muito melhor.",
         "",
         _fig(insumos, "anomalias_curvas", "Curvas ROC e precisão×recall dos três modelos", raiz),
+        "",
+        f"### Melhor modelo: {insumos.melhor_modelo}",
+        "",
+        "Matriz de confusão no ponto de operação (contaminação = prevalência):",
+        "",
+        _tabela_com_indice(insumos.confusao_anomalias, casas=0),
+        "",
+        _fig(
+            insumos,
+            "anomalias_confusao",
+            f"Matriz de confusão — {insumos.melhor_modelo}",
+            raiz,
+        ),
+        "",
+        "Distribuição do score de anomalia por classe:",
+        "",
+        _fig(
+            insumos,
+            "anomalias_scores",
+            f"{insumos.melhor_modelo}: score de anomalia por classe",
+            raiz,
+        ),
+        "",
+        "### Teto supervisionado (mesmo split 70/30)",
+        "",
+        _tabela(
+            insumos.baseline_supervisionado,
+            casas=3,
+            colunas=["modelo", "precisao", "recall", "f1", "roc_auc", "pr_auc"],
+        ),
+        "",
+        _frase_supervisionado(insumos),
         "",
         "### Visualização das anomalias marcadas pelo LOF",
         "",

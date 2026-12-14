@@ -1,0 +1,4 @@
+,previsto: setosa,previsto: versicolor,previsto: virginica
+real: setosa,50,0,0
+real: versicolor,0,45,5
+real: virginica,0,0,50

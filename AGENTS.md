@@ -43,19 +43,19 @@ src/gmm_anomalias/
   gmm.py         # varredura BIC/AIC, alinhamento húngaro; ajuste e métricas
   otimizacao.py  # Optuna: busca de hiperparâmetros do GMM minimizando BIC
   anomalias.py   # LOF/IF/OCSVM, scores, métricas, holdout
-  graficos.py    # 12 figuras do relatório
+  graficos.py    # 15 figuras do relatório
   relatorio.py   # Markdown
   cli.py         # python -m gmm_anomalias
 tests/           # pytest, sem rede
 notebooks/       # desafio.ipynb executado; a CI reexecuta do início ao fim
-reports/         # relatório, 10 CSVs e 12 figuras versionados
+reports/         # relatório, 14 CSVs e 15 figuras versionados
 data/            # dataset oficial de pulsares
 docs/            # auditoria da resolução oficial
 ```
 
 ## Armadilhas conhecidas
 
-- A CI exige exatamente 12 figuras e 10 CSVs em `reports/`; ao adicionar artefatos, atualize o
+- A CI exige exatamente 15 figuras e 14 CSVs em `reports/`; ao adicionar artefatos, atualize o
   workflow e o README.
 - Links de figuras no `reports/relatorio.md` são relativos a `reports/` (`figuras/...`).
 - O notebook chama a pipeline completa (inclusive Optuna com 60 trials); ele demora ~25 s.

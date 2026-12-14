@@ -65,9 +65,12 @@ jobs:
       - name: Conferir artefatos
         run: |
           test -f /tmp/projeto/reports/relatorio.md
-          test "$(ls /tmp/projeto/reports/figuras/*.png | wc -l)" -eq 12
-          test "$(ls /tmp/projeto/reports/*.csv | wc -l)" -eq 10
+          test "$(ls /tmp/projeto/reports/figuras/*.png | wc -l)" -eq 15
+          test "$(ls /tmp/projeto/reports/*.csv | wc -l)" -eq 14
           grep -q "figuras/gmm_optuna.png" /tmp/projeto/reports/relatorio.md
+          grep -q "figuras/gmm_confusao.png" /tmp/projeto/reports/relatorio.md
+          grep -q "figuras/anomalias_confusao.png" /tmp/projeto/reports/relatorio.md
+          grep -q "figuras/anomalias_scores.png" /tmp/projeto/reports/relatorio.md
           if grep -q "(reports/figuras/" /tmp/projeto/reports/relatorio.md; then
             echo "link de figura deveria ser relativo a reports/" >&2
             exit 1

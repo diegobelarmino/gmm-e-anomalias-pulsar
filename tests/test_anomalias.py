@@ -3,9 +3,11 @@ import pytest
 
 from gmm_anomalias.anomalias import (
     MODELOS,
+    baseline_supervisionado,
     comparar_modelos,
     holdout,
     limiar_de_contaminacao,
+    matriz_confusao_anomalia,
     melhor_f1,
     metricas,
     perfil_anomalias,
@@ -113,3 +115,30 @@ class TestComparacoes:
         assert len(tabela) == 3
         assert set(tabela["modelo"]) == set(MODELOS)
         assert tabela["roc_auc"].between(0.5, 1).all()
+
+
+class TestConfusaoEBaseline:
+    def test_matriz_de_confusao_soma_o_total(self, scores, y_pulsar):
+        prevalencia = float(np.mean(y_pulsar))
+        matriz = matriz_confusao_anomalia(y_pulsar, scores["IsolationForest"], prevalencia)
+        assert matriz.shape == (2, 2)
+        assert int(matriz.to_numpy().sum()) == len(y_pulsar)
+        # a diagonal representa os acertos: ~0,65 de recall * 1639 pulsares
+        assert int(matriz.iloc[1, 1]) > 900
+
+    def test_verdaeiros_positivos_batem_com_o_recall(self, scores, y_pulsar):
+        prevalencia = float(np.mean(y_pulsar))
+        matriz = matriz_confusao_anomalia(y_pulsar, scores["IsolationForest"], prevalencia)
+        resultado = metricas(y_pulsar, scores["IsolationForest"], prevalencia)
+        assert int(matriz.iloc[1, 1]) / int(y_pulsar.sum()) == pytest.approx(resultado["recall"])
+
+    def test_baseline_supervisionado(self, x_pulsar, y_pulsar):
+        tabela = baseline_supervisionado(x_pulsar, y_pulsar)
+        assert len(tabela) == 2
+        assert set(tabela["modelo"]) == {"Regressão logística", "HistGradientBoosting"}
+        assert tabela["roc_auc"].between(0.9, 1.0).all()
+        assert (tabela["roc_auc"] > 0.95).all()
+        assert (tabela["pr_auc"] > 0.85).all()
+        # o teto supervisionado precisa superar o melhor não supervisionado
+        melhor_nao = comparar_modelos(x_pulsar, y_pulsar).iloc[0]["roc_auc"]
+        assert tabela["roc_auc"].max() > melhor_nao

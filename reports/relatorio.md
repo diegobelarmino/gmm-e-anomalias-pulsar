@@ -137,9 +137,31 @@ A acurácia alinhada usa o húngaro, que é o teto possível para aquele agrupam
 
 Confiança das atribuições: probabilidade posterior média 0,990 e 98,0% das flores com probabilidade ≥ 0,9. As flores na fronteira entre as duas espécies sobrepostas concentram a incerteza.
 
+Matriz de confusão do GMM (k=3) depois do alinhamento húngaro:
+
+|  | previsto: setosa | previsto: versicolor | previsto: virginica |
+| --- | --- | --- | --- |
+| real: setosa | 50 | 0 | 0 |
+| real: versicolor | 0 | 45 | 5 |
+| real: virginica | 0 | 0 | 50 |
+
+O GMM acerta 145 de 150 flores (96,7%). O maior erro é 5 flores de `versicolor` previstas como `virginica` — a confusão clássica entre as duas espécies que se sobrepõem.
+
+Médias dos componentes em unidades originais (cm):
+
+|  | sepal length (cm) | sepal width (cm) | petal length (cm) | petal width (cm) |
+| --- | --- | --- | --- | --- |
+| componente 1 | 5,01 | 3,43 | 1,46 | 0,25 |
+| componente 2 | 6,55 | 2,95 | 5,48 | 1,99 |
+| componente 3 | 5,92 | 2,78 | 4,21 | 1,30 |
+
 ![PCA do Iris: clusters do GMM e espécies reais](figuras/gmm_clusters_pca.png)
 
 *PCA do Iris: clusters do GMM e espécies reais*
+
+![Matriz de confusão do GMM alinhado](figuras/gmm_confusao.png)
+
+*Matriz de confusão do GMM alinhado*
 
 ![Distribuição da confiança da atribuição](figuras/gmm_confianca.png)
 
@@ -235,6 +257,34 @@ Precisão, F1, ROC-AUC e PR-AUC mostram o que um único ponto de operação esco
 ![Curvas ROC e precisão×recall dos três modelos](figuras/anomalias_roc_pr.png)
 
 *Curvas ROC e precisão×recall dos três modelos*
+
+### Melhor modelo: IsolationForest
+
+Matriz de confusão no ponto de operação (contaminação = prevalência):
+
+|  | previsto: normal | previsto: pulsar |
+| --- | --- | --- |
+| real: normal (0) | 15692 | 567 |
+| real: pulsar (1) | 567 | 1072 |
+
+![Matriz de confusão — IsolationForest](figuras/anomalias_confusao.png)
+
+*Matriz de confusão — IsolationForest*
+
+Distribuição do score de anomalia por classe:
+
+![IsolationForest: score de anomalia por classe](figuras/anomalias_scores.png)
+
+*IsolationForest: score de anomalia por classe*
+
+### Teto supervisionado (mesmo split 70/30)
+
+| modelo | precisao | recall | f1 | roc_auc | pr_auc |
+| --- | --- | --- | --- | --- | --- |
+| HistGradientBoosting | 0,921 | 0,854 | 0,886 | 0,976 | 0,924 |
+| Regressão logística | 0,950 | 0,811 | 0,875 | 0,975 | 0,925 |
+
+O melhor modelo supervisionado (HistGradientBoosting, que usa os rótulos no treino) atinge ROC-AUC 0,976 e PR-AUC 0,924. O melhor não supervisionado (IsolationForest) fica em 0,930 e 0,685 — 95,3% do ROC-AUC supervisionado. A diferença é o preço de não ter rótulos; é o teto contra o qual o resultado não supervisionado deve ser lido.
 
 ### Visualização das anomalias marcadas pelo LOF
 

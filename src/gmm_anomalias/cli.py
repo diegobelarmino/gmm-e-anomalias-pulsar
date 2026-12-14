@@ -8,8 +8,10 @@ from pathlib import Path
 from . import __version__
 from .anomalias import (
     MODELOS,
+    baseline_supervisionado,
     comparar_modelos,
     holdout,
+    matriz_confusao_anomalia,
     perfil_anomalias,
     pontuar,
     varredura_contaminacao,
@@ -26,17 +28,22 @@ from .dados import (
 from .gmm import (
     avaliar,
     kmeans_baseline,
+    matriz_confusao_alinhada,
+    medias_componentes,
     melhor_por,
     varredura_gmm,
 )
 from .graficos import (
+    anomalias_confusao,
     anomalias_contaminacao,
     anomalias_curvas,
     anomalias_pca,
     anomalias_perfil,
+    anomalias_scores,
     anomalias_vizinhos,
     gmm_bic_aic,
     gmm_confianca,
+    gmm_confusao,
     gmm_optuna,
     gmm_pca,
     iris_eda,
@@ -117,6 +124,12 @@ def executar(
     coincide_grid_k3 = str(params_k3["covariance_type"]) == str(linha_k3["covariancia"])
 
     coords_pca, variancia_pca = reduzir_pca(X_iris, 2)
+    # Matriz de confusão do recorte de domínio (k=3) e médias dos componentes em cm.
+    confusao_gmm = matriz_confusao_alinhada(y_iris, modelo_k3.predict(X_iris), CLASSES_IRIS)
+    bruto_iris = flores[list(COLUNAS_IRIS)].to_numpy(dtype=float)
+    componentes_k3 = medias_componentes(
+        modelo_k3, bruto_iris.mean(axis=0), bruto_iris.std(axis=0), COLUNAS_IRIS
+    )
 
     # ---------- Parte 2: anomalias nos pulsares ----------
     caminho_pulsar = Path(pulsar) if pulsar else raiz / "data" / "pulsar.csv"
@@ -143,6 +156,10 @@ def executar(
     scores_por_modelo = {
         modelo: pontuar(modelo, X_pulsar, contaminacao=prevalencia) for modelo in MODELOS
     }
+    melhor_modelo = str(comparacao.iloc[0]["modelo"])
+    melhor_score = scores_por_modelo[melhor_modelo]
+    confusao_anomalias = matriz_confusao_anomalia(y_pulsar, melhor_score, prevalencia)
+    baseline = baseline_supervisionado(X_pulsar, y_pulsar)
 
     # ---------- Figuras ----------
     arquivos: dict[str, Path] = {}
@@ -166,6 +183,7 @@ def executar(
             "gmm_confianca": gmm_confianca(
                 proba_bic.max(axis=1), pasta_figuras / "gmm_confianca.png"
             ),
+            "gmm_confusao": gmm_confusao(confusao_gmm, pasta_figuras / "gmm_confusao.png"),
             "pulsar_distribuicoes": pulsar_distribuicoes(
                 df_pulsar, FEATURES_PULSAR, pasta_figuras / "pulsar_distribuicoes.png"
             ),
@@ -174,6 +192,12 @@ def executar(
             ),
             "anomalias_curvas": anomalias_curvas(
                 scores_por_modelo, y_pulsar, pasta_figuras / "anomalias_roc_pr.png"
+            ),
+            "anomalias_confusao": anomalias_confusao(
+                confusao_anomalias, pasta_figuras / "anomalias_confusao.png"
+            ),
+            "anomalias_scores": anomalias_scores(
+                melhor_score, y_pulsar, pasta_figuras / "anomalias_scores.png", melhor_modelo
             ),
             "anomalias_pca": anomalias_pca(
                 coords_pulsar,
@@ -199,6 +223,8 @@ def executar(
         tipos_iris=tipos_iris,
         descritivas_iris=descritivas_iris,
         distribuicao_iris=distribuicao_iris,
+        confusao_gmm=confusao_gmm,
+        componentes_gmm=componentes_k3,
         qualidade_pulsar=qualidade_pulsar,
         tipos_pulsar=tipos_pulsar,
         descritivas_pulsar=descritivas_pulsar,
@@ -221,6 +247,9 @@ def executar(
         vizinhos=tabela_vizinhos,
         perfil=tabela_perfil,
         prevalencia=prevalencia,
+        confusao_anomalias=confusao_anomalias,
+        baseline_supervisionado=baseline,
+        melhor_modelo=melhor_modelo,
         figuras=arquivos,
         extras={
             "coincide_grid_bic": coincide_grid_bic,
@@ -242,6 +271,10 @@ def executar(
     tabela_contaminacao.to_csv(reports / "anomalias_contaminacao.csv", index=False)
     tabela_vizinhos.to_csv(reports / "anomalias_vizinhos.csv", index=False)
     tabela_perfil.to_csv(reports / "anomalias_perfil.csv", index=False)
+    confusao_gmm.to_csv(reports / "gmm_confusao.csv")
+    componentes_k3.to_csv(reports / "gmm_componentes.csv")
+    confusao_anomalias.to_csv(reports / "anomalias_confusao.csv")
+    baseline.to_csv(reports / "baseline_supervisionado.csv", index=False)
 
     return {
         "relatorio": caminho_relatorio,
@@ -255,7 +288,13 @@ def executar(
         "anomalias_contaminacao": reports / "anomalias_contaminacao.csv",
         "anomalias_vizinhos": reports / "anomalias_vizinhos.csv",
         "anomalias_perfil": reports / "anomalias_perfil.csv",
+        "gmm_confusao": reports / "gmm_confusao.csv",
+        "gmm_componentes": reports / "gmm_componentes.csv",
+        "anomalias_confusao": reports / "anomalias_confusao.csv",
+        "baseline_supervisionado": reports / "baseline_supervisionado.csv",
         "figuras": arquivos,
+        "melhor_modelo": melhor_modelo,
+        "baseline_supervisionado_tabela": baseline,
         "metricas_gmm_bic": metricas_bic,
         "metricas_gmm_k3": metricas_k3,
         "metricas_kmeans": metricas_kmeans,

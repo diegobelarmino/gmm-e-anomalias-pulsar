@@ -7,9 +7,11 @@ from typing import Final
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import IsolationForest
+from sklearn.ensemble import HistGradientBoostingClassifier, IsolationForest
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     average_precision_score,
+    confusion_matrix,
     precision_recall_curve,
     precision_recall_fscore_support,
     roc_auc_score,
@@ -219,4 +221,60 @@ def holdout(
         | metricas(y_teste, -svm.decision_function(X_teste), contaminacao)
     )
 
+    return pd.DataFrame(linhas).sort_values("roc_auc", ascending=False).reset_index(drop=True)
+
+
+def matriz_confusao_anomalia(
+    y_true: np.ndarray,
+    scores: np.ndarray,
+    contaminacao: float,
+    nomes: tuple[str, str] = ("normal", "pulsar"),
+) -> pd.DataFrame:
+    """Matriz de confusão no ponto de operação (contaminação)."""
+    limiar = limiar_de_contaminacao(scores, contaminacao)
+    predito = (scores >= limiar).astype(int)
+    matriz = confusion_matrix(y_true, predito, labels=[0, 1])
+    return pd.DataFrame(
+        matriz,
+        index=[f"real: {nomes[0]} (0)", f"real: {nomes[1]} (1)"],
+        columns=[f"previsto: {nomes[0]}", f"previsto: {nomes[1]}"],
+    )
+
+
+def baseline_supervisionado(
+    matriz: np.ndarray,
+    y_true: np.ndarray,
+    semente: int = 42,
+    fracao_teste: float = 0.3,
+) -> pd.DataFrame:
+    """Teto supervisionado: modelos que usam os rótulos no treino, no mesmo split do holdout.
+
+    Serve de referência para saber o quanto o melhor método não supervisionado se
+    aproxima do que seria possível se as anomalias fossem rotuladas.
+    """
+    X_treino, X_teste, y_treino, y_teste = train_test_split(
+        matriz, y_true, test_size=fracao_teste, stratify=y_true, random_state=semente
+    )
+    modelos = (
+        ("Regressão logística", LogisticRegression(max_iter=1000)),
+        ("HistGradientBoosting", HistGradientBoostingClassifier(random_state=semente)),
+    )
+    linhas = []
+    for nome, modelo in modelos:
+        modelo.fit(X_treino, y_treino)
+        proba = modelo.predict_proba(X_teste)[:, 1]
+        predito = proba >= 0.5
+        precisao, recall, f1, _ = precision_recall_fscore_support(
+            y_teste, predito, average="binary", zero_division=0
+        )
+        linhas.append(
+            {
+                "modelo": nome,
+                "precisao": float(precisao),
+                "recall": float(recall),
+                "f1": float(f1),
+                "roc_auc": float(roc_auc_score(y_teste, proba)),
+                "pr_auc": float(average_precision_score(y_teste, proba)),
+            }
+        )
     return pd.DataFrame(linhas).sort_values("roc_auc", ascending=False).reset_index(drop=True)

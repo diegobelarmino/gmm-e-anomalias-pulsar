@@ -46,3 +46,33 @@ class TestNovasFiguras:
             tmp_path / "anomalias_pca.png",
         )
         assert caminho.exists() and caminho.stat().st_size > 10_000
+
+
+class TestFigurasConfusaoEScores:
+    def test_gmm_confusao(self, tmp_path):
+        import pandas as pd
+
+        from gmm_anomalias.graficos import gmm_confusao
+
+        nomes = ("setosa", "versicolor", "virginica")
+        tabela = pd.DataFrame(
+            [[50, 0, 0], [0, 45, 5], [0, 0, 50]],
+            index=[f"real: {n}" for n in nomes],
+            columns=[f"previsto: {n}" for n in nomes],
+        )
+        caminho = gmm_confusao(tabela, tmp_path / "gmm_confusao.png")
+        assert caminho.exists() and caminho.stat().st_size > 10_000
+
+    def test_anomalias_confusao_e_scores(self, x_pulsar, y_pulsar, tmp_path):
+        from gmm_anomalias.anomalias import matriz_confusao_anomalia
+        from gmm_anomalias.graficos import anomalias_confusao, anomalias_scores
+
+        prevalencia = float(np.mean(y_pulsar))
+        scores = pontuar("IsolationForest", x_pulsar, contaminacao=prevalencia)
+        tabela = matriz_confusao_anomalia(y_pulsar, scores, prevalencia)
+        caminho_confusao = anomalias_confusao(tabela, tmp_path / "anomalias_confusao.png")
+        caminho_scores = anomalias_scores(
+            scores, y_pulsar, tmp_path / "anomalias_scores.png", "IsolationForest"
+        )
+        assert caminho_confusao.exists() and caminho_confusao.stat().st_size > 10_000
+        assert caminho_scores.exists() and caminho_scores.stat().st_size > 10_000

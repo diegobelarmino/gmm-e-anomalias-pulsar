@@ -125,3 +125,32 @@ def kmeans_baseline(
     modelo = KMeans(n_clusters=k, n_init=10, random_state=semente)
     rotulos = modelo.fit_predict(matriz)
     return avaliar(matriz, y_true, rotulos)
+
+
+def matriz_confusao_alinhada(
+    y_true: np.ndarray, y_pred: np.ndarray, nomes: Sequence[str]
+) -> pd.DataFrame:
+    """Matriz de confusão depois de alinhar os clusters aos rótulos (húngaro)."""
+    alinhado = alinhar_rotulos(y_true, y_pred)
+    rotulos = list(range(len(nomes)))
+    matriz = confusion_matrix(y_true, alinhado, labels=rotulos)
+    return pd.DataFrame(
+        matriz,
+        index=[f"real: {nome}" for nome in nomes],
+        columns=[f"previsto: {nome}" for nome in nomes],
+    )
+
+
+def medias_componentes(
+    modelo: GaussianMixture,
+    media: np.ndarray,
+    desvio: np.ndarray,
+    colunas: Sequence[str],
+) -> pd.DataFrame:
+    """Médias dos componentes do GMM de volta às unidades originais."""
+    originais = modelo.means_ * np.asarray(desvio) + np.asarray(media)
+    return pd.DataFrame(
+        originais,
+        columns=list(colunas),
+        index=[f"componente {indice}" for indice in range(1, originais.shape[0] + 1)],
+    ).round(2)

@@ -30,6 +30,10 @@ class TestPipeline:
             "anomalias_contaminacao",
             "anomalias_vizinhos",
             "anomalias_perfil",
+            "gmm_confusao",
+            "gmm_componentes",
+            "anomalias_confusao",
+            "baseline_supervisionado",
         ):
             assert Path(resumo[chave]).exists(), chave
 
@@ -68,10 +72,16 @@ class TestPipeline:
             "### Generalização (holdout 70/30)",
             "### Ponto de operação (LOF)",
             "## Limitações",
+            "Matriz de confusão do GMM",
+            "Médias dos componentes em unidades originais",
+            "### Melhor modelo: IsolationForest",
+            "### Teto supervisionado (mesmo split 70/30)",
         ):
             assert secao in texto
         assert "Optuna" in texto
         assert "reg_covar" in texto
+        assert resumo["melhor_modelo"] == "IsolationForest"
+        assert len(resumo["baseline_supervisionado_tabela"]) == 2
 
     def test_pulsar_inexistente(self, tmp_path):
         with pytest.raises(FileNotFoundError):

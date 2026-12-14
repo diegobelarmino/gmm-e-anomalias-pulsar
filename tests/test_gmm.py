@@ -7,6 +7,8 @@ from gmm_anomalias.gmm import (
     alinhar_rotulos,
     avaliar,
     kmeans_baseline,
+    matriz_confusao_alinhada,
+    medias_componentes,
     melhor_por,
     varredura_gmm,
 )
@@ -79,3 +81,28 @@ class TestAvaliacao:
             ajustar(x_iris, 0)
         with pytest.raises(ValueError):
             ajustar(x_iris, 3, "magia")
+
+
+class TestConfusaoEComponentes:
+    def test_matriz_de_confusao_soma_o_total(self, x_iris, y_iris):
+        nomes = ("setosa", "versicolor", "virginica")
+        modelo = ajustar(x_iris, 3, "full", semente=42)
+        matriz = matriz_confusao_alinhada(y_iris, modelo.predict(x_iris), nomes)
+        assert matriz.shape == (3, 3)
+        assert int(matriz.to_numpy().sum()) == 150
+        assert list(matriz.index) == [f"real: {n}" for n in nomes]
+        assert int(matriz.to_numpy().trace()) == 145
+
+    def test_medias_dos_componentes_em_unidades_originais(self, flores, x_iris):
+        from gmm_anomalias.dados import COLUNAS_IRIS
+
+        bruto = flores[list(COLUNAS_IRIS)].to_numpy(dtype=float)
+        modelo = ajustar(x_iris, 3, "full", semente=42)
+        tabela = medias_componentes(modelo, bruto.mean(axis=0), bruto.std(axis=0), COLUNAS_IRIS)
+        assert tabela.shape == (3, 4)
+        assert list(tabela.columns) == list(COLUNAS_IRIS)
+        # a média das médias dos componentes, ponderada ou não, fica perto da média geral
+        assert tabela.to_numpy().min() > 0
+        assert tabela.to_numpy().max() < 10
+        # um componente é claramente a setosa (pétala curta)
+        assert tabela["petal length (cm)"].min() < 2.0
