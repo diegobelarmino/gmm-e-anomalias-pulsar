@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gmm-e-anomalias-pulsar"
-version = "0.1.0"
-description = "GMM em flores (Iris) e detecção de anomalias em pulsares: seleção por BIC/AIC, LOF/IsolationForest/OneClassSVM com ROC-AUC e PR-AUC"
+version = "0.2.0"
+description = "GMM em flores (Iris) com Optuna e detecção de anomalias em pulsares: BIC/AIC, LOF/IsolationForest/OneClassSVM com ROC-AUC e PR-AUC"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -18,10 +18,17 @@ dependencies = [
   "scikit-learn>=1.5",
   "matplotlib>=3.9",
   "seaborn>=0.13",
+  "optuna>=3.6",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+notebook = [
+  "nbformat>=5.10",
+  "nbconvert>=7.16",
+  "nbclient>=0.10",
+  "ipykernel>=6.29",
+]
 
 [project.scripts]
 gmm-anomalias = "gmm_anomalias.cli:main"
@@ -43,6 +50,7 @@ pythonpath = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["notebooks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -12,10 +13,21 @@ import pandas as pd
 
 @dataclass(frozen=True, slots=True)
 class Insumos:
+    # EDA
+    qualidade_iris: dict[str, int]
+    tipos_iris: pd.DataFrame
+    descritivas_iris: pd.DataFrame
+    distribuicao_iris: pd.DataFrame
+    qualidade_pulsar: dict[str, int]
+    tipos_pulsar: pd.DataFrame
+    descritivas_pulsar: pd.DataFrame
+    pares_pulsar: pd.DataFrame
     # Parte 1 — GMM / Iris
     varredura_gmm: pd.DataFrame
     linha_bic: pd.Series
     linha_aic: pd.Series
+    otimizacao_livre: pd.DataFrame
+    otimizacao_k3: pd.DataFrame
     metricas_gmm_bic: dict[str, float]
     metricas_gmm_k3: dict[str, float]
     metricas_kmeans: dict[str, float]
@@ -43,6 +55,10 @@ def _fmt(valor: Any, casas: int = 3) -> str:
         numero = float(valor)
     except (TypeError, ValueError):
         return str(valor)
+    if not math.isfinite(numero):
+        return str(valor)
+    if numero != 0 and abs(numero) < 1e-3:
+        return f"{numero:.2e}".replace(".", ",")
     texto = f"{numero:,.{casas}f}"
     return texto.replace(",", "_").replace(".", ",").replace("_", ".")
 
@@ -58,14 +74,39 @@ def _tabela(df: pd.DataFrame, casas: int = 3, colunas: list[str] | None = None) 
     return "\n".join([cabecalho, separador, *linhas])
 
 
+def _tabela_qualidade(qualidade: dict[str, int]) -> str:
+    rotulos = (
+        ("Linhas", qualidade["linhas"]),
+        ("Colunas", qualidade["colunas"]),
+        ("Valores ausentes", qualidade["valores_ausentes"]),
+        ("Linhas duplicadas", qualidade["duplicatas"]),
+        ("Memória (KB)", qualidade["memoria_kb"]),
+    )
+    linhas = [
+        "| Item | Valor |",
+        "| --- | ---: |",
+        *(f"| {k} | {_fmt(v, 0)} |" for k, v in rotulos),
+    ]
+    return "\n".join(linhas)
+
+
+def _tabela_optuna(tabela: pd.DataFrame, top: int = 5) -> str:
+    colunas = ["trial", "n_components", "covariance_type", "reg_covar", "bic"]
+    return _tabela(tabela.sort_values("bic").head(top), casas=3, colunas=colunas)
+
+
 def _fig(insumos: Insumos, chave: str, legenda: str, raiz: Path) -> str:
     caminho = insumos.figuras.get(chave)
     if not caminho:
         return ""
+    base = raiz / "reports"
     try:
-        relativo = caminho.relative_to(raiz).as_posix()
+        relativo = caminho.relative_to(base).as_posix()
     except ValueError:
-        relativo = caminho.as_posix()
+        try:
+            relativo = caminho.relative_to(raiz).as_posix()
+        except ValueError:
+            relativo = caminho.as_posix()
     return f"![{legenda}]({relativo})\n\n*{legenda}*"
 
 
@@ -88,6 +129,40 @@ def montar(insumos: Insumos, raiz: Path) -> str:
     g3 = insumos.metricas_gmm_k3
     k = insumos.metricas_kmeans
     melhor = insumos.comparacao.iloc[0]
+    best_livre = insumos.otimizacao_livre.loc[insumos.otimizacao_livre["bic"].idxmin()]
+    best_k3 = insumos.otimizacao_k3.loc[insumos.otimizacao_k3["bic"].idxmin()]
+    n_trials = len(insumos.otimizacao_livre)
+    coincide_bic = bool(insumos.extras.get("coincide_grid_bic", True))
+    coincide_k3 = bool(insumos.extras.get("coincide_grid_k3", True))
+    if coincide_bic:
+        frase_coincide_bic = (
+            "No estudo livre, o melhor trial do Optuna coincide com o ótimo da varredura "
+            f"exaustiva (k={int(best_livre['n_components'])}, covariância "
+            f"`{best_livre['covariance_type']}`, BIC {_fmt(best_livre['bic'], 1)}). A grade "
+            "de 40 modelos fica como verificação independente; o modelo entregue é treinado "
+            "com os hiperparâmetros escolhidos pelo Optuna."
+        )
+    else:
+        frase_coincide_bic = (
+            "No estudo livre, o melhor trial do Optuna difere do ótimo da grade exaustiva "
+            f"(Optuna: k={int(best_livre['n_components'])}, `{best_livre['covariance_type']}`, "
+            f"BIC {_fmt(best_livre['bic'], 1)}; grade: k={insumos.k_bic}, "
+            f"`{insumos.linha_bic['covariancia']}`, BIC {_fmt(insumos.linha_bic['bic'], 1)}). "
+            "A diferença decorre do orçamento finito de trials; o modelo entregue usa o "
+            "melhor resultado do Optuna."
+        )
+    if coincide_k3:
+        frase_coincide_k3 = (
+            "No estudo com k=3 fixo, o Optuna também encontra a covariância `"
+            f"{best_k3['covariance_type']}` — a mesma que minimiza o BIC na grade para k=3."
+        )
+    else:
+        frase_coincide_k3 = (
+            "No estudo com k=3 fixo, o Optuna escolhe `"
+            f"{best_k3['covariance_type']}` (BIC {_fmt(best_k3['bic'], 1)}), que difere da "
+            "covariância de menor BIC na grade exaustiva para k=3."
+        )
+
     comparativo_gmm = pd.DataFrame(
         [
             {"modelo": f"GMM (k={insumos.k_bic}, BIC)", **g},
@@ -96,6 +171,8 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         ]
     )
     top_varredura = insumos.varredura_gmm.sort_values("bic").head(8)
+    q_iris = insumos.qualidade_iris
+    q_pul = insumos.qualidade_pulsar
     part = [
         "# GMM em flores e detecção de anomalias em pulsares",
         "",
@@ -106,7 +183,9 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         f"- **GMM (Iris, 150 flores):** o BIC escolhe **k={insumos.k_bic}** componentes "
         f"({insumos.linha_bic['covariancia']}); com k=3 (o número de espécies) a acurácia "
         f"alinhada é {_fmt(g3['acuracia_alinhada'])} e o ARI {_fmt(g3['ari'])}. "
-        f"O KMeans com o mesmo k fica em {_fmt(k['acuracia_alinhada'])} / {_fmt(k['ari'])}.",
+        f"O KMeans com o mesmo k fica em {_fmt(k['acuracia_alinhada'])} / {_fmt(k['ari'])}. "
+        f"Os hiperparâmetros foram otimizados com **Optuna** ({n_trials} trials por estudo, "
+        "objetivo BIC, sem usar os rótulos).",
         f"- **Anomalias (Pulsar, 17.898 sinais, {_fmt(insumos.prevalencia * 100, 1)}% de "
         "pulsares):** "
         f"o melhor modelo é **{melhor['modelo']}** com ROC-AUC {_fmt(melhor['roc_auc'])} e "
@@ -121,33 +200,61 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "",
         "## Parte 1 — GMM nas flores (Iris)",
         "",
-        "### Dataset",
+        "### Dataset e EDA",
         "",
-        "150 flores, 3 espécies (50 cada), 4 medidas em cm: comprimento e largura da sépala e "
-        "da pétala. Os rótulos (`target_name`) são usados só na avaliação; o GMM é não "
+        _tabela_qualidade(q_iris),
+        "",
+        f"O Iris tem {_fmt(q_iris['linhas'], 0)} flores, 3 espécies (50 cada), 4 medidas em cm "
+        "(comprimento e largura da sépala e da pétala). Qualidade: "
+        f"{q_iris['valores_ausentes']} valores ausentes e {q_iris['duplicatas']} linha(s) "
+        "duplicada(s). Os rótulos (`target_name`) são usados só na avaliação; o GMM é não "
         "supervisionado.",
+        "",
+        "Tipos e completude das colunas:",
+        "",
+        _tabela(insumos.tipos_iris, casas=0),
+        "",
+        "Distribuição das espécies (verificação pedida no enunciado):",
+        "",
+        _tabela(insumos.distribuicao_iris, casas=3),
+        "",
+        "Estatísticas descritivas das quatro medidas:",
+        "",
+        _tabela(insumos.descritivas_iris, casas=3),
+        "",
+        _fig(
+            insumos,
+            "iris_eda",
+            "Iris: distribuições padronizadas e correlação entre as medidas",
+            raiz,
+        ),
         "",
         "### Método",
         "",
         "1. **Padronização** das 4 medidas (z-score).",
-        "2. **Varredura** de k = 1..10 × 4 tipos de covariância (`full`, `tied`, `diag`, "
-        "`spherical`), 40 modelos, com **BIC e AIC** — menor é melhor.",
-        "3. **Escolha do modelo** pelo BIC (mais conservador). Como BIC e AIC discordam, os dois "
-        "aparecem nas figuras.",
-        "4. **Alinhamento** dos clusters aos rótulos pelo algoritmo húngaro (permutação que "
-        "maximiza a concordância) e então acurácia, ARI, NMI e silhueta.",
-        "5. **Comparação** com KMeans no mesmo k.",
+        "2. **Varredura exaustiva** de k = 1..10 × 4 tipos de covariância (`full`, `tied`, "
+        "`diag`, `spherical`), 40 modelos, com **BIC e AIC** — menor é melhor; serve de "
+        "verificação independente do Optuna.",
+        "3. **Otimização com Optuna**: cada trial propõe `n_components` (1..10 no estudo livre; "
+        "3 fixo no estudo de domínio), `covariance_type` e `reg_covar` (log-uniforme entre "
+        "1e-6 e 1e-2), com `TPESampler(seed=42)` e objetivo **minimizar o BIC** — sem os "
+        "rótulos.",
+        "4. **Modelo final** treinado com os melhores hiperparâmetros encontrados pelo Optuna; "
+        "o recorte k=3 também é treinado com o melhor trial do estudo com k fixo.",
+        "5. **Alinhamento** dos clusters aos rótulos pelo algoritmo húngaro (permutação que "
+        "maximiza a concordância) e então acurácia, ARI, NMI, silhueta e confiança posterior.",
+        "6. **Comparação** com KMeans no mesmo k.",
         "",
         "### Seleção de modelo",
         "",
         "| Critério | k | Covariância | Valor |",
         "| --- | ---: | --- | ---: |",
-        f"| BIC (escolhido) | {insumos.k_bic} | {insumos.linha_bic['covariancia']} | "
+        f"| BIC (menor na grade) | {insumos.k_bic} | {insumos.linha_bic['covariancia']} | "
         f"{_fmt(insumos.linha_bic['bic'], 1)} |",
-        f"| AIC | {insumos.k_aic} | {insumos.linha_aic['covariancia']} | "
+        f"| AIC (menor na grade) | {insumos.k_aic} | {insumos.linha_aic['covariancia']} | "
         f"{_fmt(insumos.linha_aic['aic'], 1)} |",
         "",
-        "Oito melhores combinações por BIC:",
+        "Oito melhores combinações por BIC na varredura exaustiva:",
         "",
         _tabela(top_varredura, casas=1),
         "",
@@ -161,6 +268,37 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "e o modelo acaba sendo refeito com os “melhores” parâmetros.",
         "",
         _fig(insumos, "gmm_bic_aic", "BIC e AIC por número de componentes e covariância", raiz),
+        "",
+        "### Otimização de hiperparâmetros com Optuna",
+        "",
+        "O enunciado pede otimização com Optuna. Foram feitos dois estudos com `TPESampler` "
+        f"(semente 42, {n_trials} trials cada), ambos minimizando o BIC no Iris padronizado:",
+        "",
+        "| Estudo | Trials | Melhor trial | k | Covariância | reg_covar | BIC |",
+        "| --- | ---: | ---: | ---: | --- | ---: | ---: |",
+        f"| Livre (k=1..10) | {n_trials} | {int(best_livre['trial'])} | "
+        f"{int(best_livre['n_components'])} | {best_livre['covariance_type']} | "
+        f"{_fmt(best_livre['reg_covar'])} | {_fmt(best_livre['bic'], 3)} |",
+        f"| k=3 fixo (domínio) | {n_trials} | {int(best_k3['trial'])} | 3 | "
+        f"{best_k3['covariance_type']} | {_fmt(best_k3['reg_covar'])} | "
+        f"{_fmt(best_k3['bic'], 3)} |",
+        "",
+        "Cinco melhores trials do estudo livre:",
+        "",
+        _tabela_optuna(insumos.otimizacao_livre),
+        "",
+        "Cinco melhores trials do estudo com k=3 fixo:",
+        "",
+        _tabela_optuna(insumos.otimizacao_k3),
+        "",
+        f"{frase_coincide_bic} {frase_coincide_k3}",
+        "",
+        _fig(
+            insumos,
+            "gmm_optuna",
+            "Optuna: histórico do estudo livre e distribuição do BIC por covariância em k=3",
+            raiz,
+        ),
         "",
         "### Resultados contra os rótulos reais",
         "",
@@ -182,13 +320,45 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "",
         "## Parte 2 — Detecção de anomalias no Pulsar",
         "",
-        "### Dataset",
+        "### Dataset e EDA",
+        "",
+        _tabela_qualidade(q_pul),
+        "",
+        f"São {_fmt(q_pul['linhas'], 0)} sinais com 8 estatísticas dos perfis integrado e "
+        f"DM-SNR. Qualidade: {q_pul['valores_ausentes']} valores ausentes e "
+        f"{q_pul['duplicatas']} linha(s) duplicada(s). `target_class=1` são pulsares reais "
+        "(a minoria, ~9%): no jargão do desafio, são as anomalias. A taxa é muito desbalanceada "
+        "— por isso acurácia não serve como métrica.",
+        "",
+        "Distribuição binária de `target_class`:",
         "",
         _tabela(insumos.resumo_binario, casas=4),
         "",
-        "17.898 sinais com 8 estatísticas dos perfis integrado e DM-SNR. `target_class=1` são "
-        "pulsares reais (a minoria, ~9%): no jargão do desafio, são as anomalias. A taxa é "
-        "muito desbalanceada — por isso acurácia não serve como métrica.",
+        "Tipos e completude das colunas:",
+        "",
+        _tabela(insumos.tipos_pulsar, casas=0),
+        "",
+        "Estatísticas descritivas das 8 features (escala original):",
+        "",
+        _tabela(insumos.descritivas_pulsar, casas=3),
+        "",
+        "Maiores correlações absolutas entre features:",
+        "",
+        _tabela(insumos.pares_pulsar, casas=3),
+        "",
+        _fig(
+            insumos,
+            "pulsar_distribuicoes",
+            "Pulsar: distribuições das 8 features (contagem em escala log)",
+            raiz,
+        ),
+        "",
+        _fig(
+            insumos,
+            "pulsar_correlacao",
+            "Pulsar: correlação entre as 8 features",
+            raiz,
+        ),
         "",
         "### Método",
         "",
@@ -233,6 +403,20 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "",
         _fig(insumos, "anomalias_curvas", "Curvas ROC e precisão×recall dos três modelos", raiz),
         "",
+        "### Visualização das anomalias marcadas pelo LOF",
+        "",
+        "No plano principal (PCA), os pulsares reais formam uma região própria e não um "
+        "conjunto de pontos isolados. O LOF marca pontos de cauda em ambas as classes: à "
+        "direita, as anomalias marcadas não coincidem com a região dos pulsares, o que explica "
+        "o ROC-AUC próximo de 0,56.",
+        "",
+        _fig(
+            insumos,
+            "anomalias_pca",
+            "Pulsar no plano principal: classes reais e anomalias marcadas pelo LOF",
+            raiz,
+        ),
+        "",
         "### Generalização (holdout 70/30)",
         "",
         _tabela(
@@ -268,9 +452,9 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "",
         _fig(insumos, "anomalias_perfil", "Perfil das anomalias detectadas pelo LOF", raiz),
         "",
-        "As features com maior diferença padronizada são as que mais separam pulsares de "
-        "ruído — o mesmo tipo de leitura que um domínio de radioastronomia faria no "
-        "perfil integrado e na curva DM-SNR.",
+        "As features com maior diferença padronizada mostram o que o LOF está de fato "
+        "capturando: valores altos das caudas da curva DM-SNR e do perfil integrado. É um "
+        "recorte de cauda em ambas as classes, não a região que caracteriza os pulsares.",
         "",
         "## Limitações",
         "",
@@ -278,6 +462,8 @@ def montar(insumos: Insumos, raiz: Path) -> str:
         "`versicolor`/`virginica` se sobrepõem — daí a fronteira borrada.",
         "- BIC/AIC escolhem complexidade; quando o critério discorda do domínio, a decisão é "
         "do especialista (aqui, k=3 é o número de espécies).",
+        "- O Optuna usa orçamento finito de trials e TPE estocástico (semente fixa); a grade "
+        "exaustiva confirma o ótimo encontrado neste dataset pequeno.",
         "- ROC-AUC e PR-AUC usam rótulos verdadeiros só na avaliação; o ajuste é não "
         "supervisionado.",
         "- LOF e OneClassSVM não produzem modelo reutilizável sem `novelty=True`; o holdout "

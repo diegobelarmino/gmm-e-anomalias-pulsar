@@ -35,7 +35,12 @@ Comparação de acurácia alinhada no mesmo recorte:
 | Modelo | ARI | Acurácia |
 | --- | ---: | ---: |
 | GMM k=3, full (nosso) | 0,904 | 0,967 |
+| GMM k=3, spherical (escolhido pela oficial ao maximizar BIC) | 0,620 | 0,833 |
 | KMeans k=3 | 0,620 | 0,833 |
+
+O nosso projeto corrige a direção do critério e usa **Optuna** de verdade na otimização
+(`TPESampler`, minimizando BIC, sem rótulos), com uma varredura exaustiva de 40 combinações como
+verificação independente do ótimo encontrado.
 
 ## Achado 2 — o “recall” do LOF mede o inverso do recall
 
@@ -57,21 +62,24 @@ P(predição = 1 | verdadeiro = 1) = P(classificado como normal | é pulsar)
 ```
 
 Ou seja, o notebook **maximiza a taxa de pulsares que passam como normais** — quanto maior, pior a
-detecção. O “melhor recall = 0,835” significa que ~16,5% dos pulsares foram detectados.
+detecção. O “melhor recall = 0,840” do notebook significa que ~16,0% dos pulsares foram detectados
+como anomalia.
 
 Nosso LOF, com o mesmo estimador e limiar na prevalência real, detecta **15,1%** dos pulsares —
-número compatível com o 0,849 que a métrica invertida produziria. A conta fecha.
+número compatível com os ~16,0% que a métrica invertida da oficial deixa passar. A conta fecha.
 
 ## Achado 3 — avaliação incompleta
 
 | Item | Oficial | Este projeto |
 | --- | --- | --- |
+| Otimização do GMM | Optuna `GridSampler` com `direction="maximize"` no BIC (escolhe o pior) | Optuna `TPESampler` minimizando BIC (estudo livre + k=3 fixo) e grade exaustiva de verificação |
+| EDA | só `info`/`head`/`describe` | qualidade, tipos, nulos, duplicatas, descritivas, distribuição e correlações nas duas bases |
 | Ponto de operação | `contamination=0.1` fixo (prevalência real: 9,16%) | prevalência real + varredura 2%–20% |
 | Métricas | só recall (invertido) | precisão, recall, F1, melhor F1, ROC-AUC, PR-AUC |
 | Comparação de modelos | só LOF | LOF + Isolation Forest + OneClassSVM |
 | Generalização | nenhuma (ajusta e avalia na mesma base) | holdout 70/30 com escores de novidade |
-| Interpretação | nenhuma | perfil padronizado das anomalias |
-| Testes / CI | nenhum | 46 testes, ruff, CI em 3 versões |
+| Interpretação | nenhuma | perfil padronizado e projeção PCA das anomalias |
+| Testes / CI | nenhum | 72 testes, ruff, CI em 3 versões |
 
 ## Achado 4 — resíduos de cópia
 
@@ -84,4 +92,5 @@ número compatível com o 0,849 que a métrica invertida produziria. A conta fec
 
 O projeto é **mais completo e correto** que a resolução: os dois critérios centrais (BIC e recall)
 estão invertidos na oficial, e a avaliação não mede o que diz medir. Nossa entrega corrige os dois,
-compara três modelos, mede generalização e interpreta as anomalias — além de 46 testes e CI.
+usa Optuna corretamente, faz EDA, compara três modelos, mede generalização e interpreta as
+anomalias — além de 72 testes e CI em três versões do Python.

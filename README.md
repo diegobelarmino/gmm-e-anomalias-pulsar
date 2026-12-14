@@ -4,14 +4,15 @@
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-As duas partes do desafio em uma pipeline só: **GMM para clusterizar flores (Iris)** com seleção
-por BIC/AIC, e **detecção de anomalias no dataset Pulsar** comparando LOF, Isolation Forest e
+As duas partes do desafio em uma pipeline só: **GMM para clusterizar flores (Iris)** com
+hiperparâmetros otimizados via **Optuna** (objetivo: minimizar BIC) e validação por varredura
+exaustiva, e **detecção de anomalias no dataset Pulsar** comparando LOF, Isolation Forest e
 OneClassSVM com ROC-AUC, PR-AUC, precisão, recall, F1 e avaliação fora da amostra.
 
 Desafio "Algoritmos Não Supervisionados — Tópicos Complementares" da formação de Machine Learning
 da [Rocketseat](https://app.rocketseat.com.br/projects/desenvolvimento-de-ia-algoritmo-nao-supervisionados-topicos-complementares).
-Auditoria da resolução oficial, com evidências, em
-[`docs/auditoria-oficial.md`](docs/auditoria-oficial.md).
+Auditoria da resolução oficial, com evidências, em [`docs/auditoria-oficial.md`](docs/auditoria-oficial.md);
+relatório completo em [`reports/relatorio.md`](reports/relatorio.md).
 
 ## O achado principal
 
@@ -23,6 +24,17 @@ medidas. Como o domínio tem 3 espécies, o recorte em k=3 também é reportado:
 | GMM (BIC) | 2 | 0,568 | 0,667 | 0,582 |
 | **GMM (domínio)** | **3** | **0,904** | **0,967** | 0,374 |
 | KMeans | 3 | 0,620 | 0,833 | 0,460 |
+
+O **Optuna** (`TPESampler`, semente 42, 60 trials, minimizando BIC sem usar os rótulos) encontra o
+mesmo ótimo da grade exaustiva de 40 modelos:
+
+| Estudo Optuna | Melhor trial | k | Covariância | `reg_covar` | BIC |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Livre (k=1..10) | 54 | 2 | `full` | 1,15e-06 | 794,709 |
+| k=3 fixo (domínio) | 41 | 3 | `full` | 1,01e-06 | 801,551 |
+
+A grade de 40 modelos fica como verificação independente; o modelo entregue é treinado com os
+melhores hiperparâmetros encontrados pelo Optuna.
 
 **Anomalias.** O LOF do enunciado é o **pior** dos três modelos:
 
@@ -37,24 +49,32 @@ perto de aleatório (0,56) porque pulsares **não são anomalias de densidade lo
 globais, que o Isolation Forest captura. Em holdout 70/30 o Isolation Forest mantém ROC-AUC
 0,930 e F1 0,626: os scores generalizam.
 
-## Dataset
+## Dataset e EDA
 
 | Base | Linhas | Colunas | Alvo |
 | --- | ---: | ---: | --- |
-| Iris (scikit-learn) | 150 | 4 medidas em cm | 3 espécies, 50 cada |
-| Pulsar (`data/pulsar.csv`) | 17.898 | 8 estatísticas de perfil | `target_class`: 1.639 pulsares (9,16%) |
+| Iris (scikit-learn) | 150 | 4 medidas em cm + target/nome | 3 espécies, 50 cada |
+| Pulsar (`data/pulsar.csv`) | 17.898 | 8 estatísticas de perfil + `target_class` | `target_class`: 1.639 pulsares (9,16%) |
 
-O `target_class` só é usado na avaliação; os dois ajustes são não supervisionados.
+A EDA (`src/gmm_anomalias/perfil.py`) verifica shape, tipos, valores ausentes (0 nas duas bases),
+duplicatas, estatísticas descritivas, distribuição das classes e correlações. O Iris traz uma linha
+duplicada no próprio scikit-learn; o Pulsar é único. O `target_class` só é usado na avaliação; os
+dois ajustes são não supervisionados.
 
 ## Método
 
 **Parte 1 — GMM (Iris)**
 
 1. Padronização das 4 medidas.
-2. Varredura de **k = 1..10 × 4 covariâncias** (`full`, `tied`, `diag`, `spherical`) — 40 modelos.
-3. Escolha por **BIC** (menor é melhor); AIC reportado para mostrar a discordância.
-4. Alinhamento dos clusters aos rótulos pelo **algoritmo húngaro** e então ARI, NMI, acurácia.
-5. Comparação com KMeans no mesmo k.
+2. Varredura exaustiva de **k = 1..10 × 4 covariâncias** (`full`, `tied`, `diag`, `spherical`) —
+   40 modelos — como verificação independente; escolha por **BIC** (menor é melhor), com AIC
+   reportado para mostrar a discordância.
+3. **Optuna** (`otimizacao.py`): busca de `n_components` (1..10 no estudo livre; 3 fixo no estudo
+   de domínio), `covariance_type` e `reg_covar` (log-uniforme 1e-6..1e-2) com `TPESampler(seed=42)`
+   e objetivo **minimizar BIC** — sem os rótulos.
+4. Treino do GMM final com os melhores hiperparâmetros encontrados.
+5. Alinhamento dos clusters aos rótulos pelo **algoritmo húngaro** e então ARI, NMI, acurácia,
+   silhueta e confiança posterior; comparação com KMeans no mesmo k.
 
 **Parte 2 — Anomalias (Pulsar)**
 
@@ -64,7 +84,8 @@ O `target_class` só é usado na avaliação; os dois ajustes são não supervis
 4. **ROC-AUC e PR-AUC** (independentes de limiar) + precisão, recall, F1 e melhor F1.
 5. Varredura de contaminação (2%–20%) e de `n_neighbors` (5–50) no LOF.
 6. **Holdout 70/30** com escores de novidade, para medir generalização.
-7. Perfil das anomalias detectadas (diferença padronizada por feature).
+7. Perfil das anomalias detectadas (diferença padronizada por feature) e projeção PCA destacando
+   as anomalias marcadas pelo LOF.
 
 ## Resultados
 
@@ -98,9 +119,20 @@ intervalo, coerente com ROC-AUC 0,56.
 
 ## Figuras
 
+Todas as 12 figuras ficam em [`reports/figuras/`](reports/figuras/) e são referenciadas com
+legenda no [relatório](reports/relatorio.md).
+
+### EDA — Iris
+
+![EDA Iris](reports/figuras/gmm_iris_eda.png)
+
 ### BIC e AIC por número de componentes
 
 ![BIC/AIC](reports/figuras/gmm_bic_aic.png)
+
+### Optuna — estudo livre e k=3 fixo
+
+![Optuna](reports/figuras/gmm_optuna.png)
 
 ### Clusters do GMM vs. espécies reais
 
@@ -110,9 +142,19 @@ intervalo, coerente com ROC-AUC 0,56.
 
 ![Confiança](reports/figuras/gmm_confianca.png)
 
+### EDA — Pulsar
+
+![Distribuições do Pulsar](reports/figuras/pulsar_distribuicoes.png)
+
+![Correlação do Pulsar](reports/figuras/pulsar_correlacao.png)
+
 ### ROC e precisão-recall dos três modelos
 
 ![ROC/PR](reports/figuras/anomalias_roc_pr.png)
+
+### Pulsar no plano principal: classes reais e anomalias marcadas pelo LOF
+
+![Anomalias PCA](reports/figuras/anomalias_pca.png)
 
 ### LOF: métricas por contaminação
 
@@ -133,39 +175,69 @@ python -m venv .venv
 .venv\Scripts\activate          # Linux/macOS: source .venv/bin/activate
 pip install -e ".[dev]"
 
-python -m gmm_anomalias                 # gera figuras, CSVs e reports/relatorio.md
+python -m gmm_anomalias                 # Optuna + figuras + CSVs + reports/relatorio.md
+python -m gmm_anomalias --sem-figuras   # apenas relatório e CSVs
+python -m gmm_anomalias --n-trials 60   # trials do Optuna em cada estudo (padrão: 60)
 pytest && ruff check .
 ```
 
-Saídas: `reports/relatorio.md` + 6 CSVs + 7 figuras em `reports/figuras/`.
+Saídas: `reports/relatorio.md` + 10 CSVs + 12 figuras em `reports/figuras/`.
+
+## Notebook
+
+[`notebooks/desafio.ipynb`](notebooks/desafio.ipynb) percorre os dois desafios passo a passo:
+EDA, padronização, varredura BIC/AIC, Optuna, treino e avaliação do GMM, LOF no Pulsar,
+comparação com os outros modelos, holdout e leitura das figuras. Está executado com as saídas
+salvas e é reexecutado do início ao fim pela CI a cada push.
+
+```bash
+pip install -e ".[notebook]"
+jupyter nbconvert --to notebook --execute notebooks/desafio.ipynb --output /tmp/desafio-executado.ipynb
+```
 
 ## Estrutura
 
 ```text
 src/gmm_anomalias/
   dados.py       # Iris (sklearn) e validação do CSV de pulsares
+  perfil.py      # EDA: qualidade, tipos, estatísticas descritivas e correlações
   preparo.py     # z-score e PCA
   gmm.py         # varredura BIC/AIC, alinhamento húngaro, métricas
+  otimizacao.py  # Optuna: busca de hiperparâmetros do GMM minimizando BIC
   anomalias.py   # LOF / IsolationForest / OneClassSVM, scores, métricas, holdout
-  graficos.py    # 7 figuras
+  graficos.py    # 12 figuras
   relatorio.py   # relatório em Markdown
   cli.py         # python -m gmm_anomalias
-tests/           # 46 testes, sem rede
-reports/         # relatório, CSVs e figuras (versionados)
+tests/           # 72 testes, sem rede
+notebooks/       # desafio.ipynb executado (saídas salvas)
+reports/         # relatório, 10 CSVs e 12 figuras (versionados)
 data/            # dataset oficial de pulsares
 docs/            # auditoria da resolução oficial
 ```
 
 ## Cobertura do desafio
 
-| Tarefa | Onde está |
+| Tarefa do enunciado | Onde está |
 | --- | --- |
-| Clusterização com GMM | `gmm.py` + seleção BIC/AIC |
-| Escolha de componentes/covariância | varredura de 40 modelos + figuras |
-| Interpretação dos clusters | PCA, confiança e comparação com as espécies |
-| Detecção de anomalias | LOF (enunciado) + dois baselines |
-| Avaliação da detecção | ROC-AUC, PR-AUC, precisão, recall, F1 e holdout |
-| Interpretação das anomalias | perfil padronizado por feature |
+| Importar o Iris via scikit-learn | `dados.iris` (`load_iris`) |
+| EDA do Iris (shape, tipos, estatísticas) | `perfil.py`, seção "Dataset e EDA" do relatório, `gmm_iris_eda.png` |
+| Pré-processar o Iris | `preparo.padronizar` (z-score) |
+| Implementar o GMM | `gmm.ajustar`, `gmm.varredura_gmm` |
+| Otimizar hiperparâmetros com Optuna | `otimizacao.otimizar_gmm` (livre e k=3 fixo, minimiza BIC) |
+| Treinar com os melhores hiperparâmetros | `otimizacao.treinar_com_melhores` |
+| Clusterizar as amostras | `cli.executar` (rótulos e probabilidades posteriores) |
+| Avaliar os clusters contra as classes reais | `gmm.avaliar` (ARI, NMI, acurácia alinhada, silhueta, confiança) |
+| Visualizar os clusters | `gmm_clusters_pca.png`, `gmm_confianca.png`, `gmm_optuna.png` |
+| Documentar código e resultados | `reports/relatorio.md`, `docs/auditoria-oficial.md` e README |
+| Baixar e carregar o Pulsar em DataFrame | `data/pulsar.csv` + `dados.carregar_pulsar` |
+| EDA do Pulsar (shape, tipos, estatísticas, nulos) | `perfil.py`, tabelas e figuras no relatório |
+| Pré-processar o Pulsar | `preparo.padronizar` |
+| Implementar o LOF | `anomalias.pontuar("LOF", ...)` |
+| Ajustar o LOF de forma não supervisionada | `pontuar` (ajuste sem `target_class`) |
+| Marcar as amostras anômalas | limiar pela contaminação; tabelas e `anomalias_pca.png` |
+| Avaliar com `target_class` | `anomalias.metricas` (ROC-AUC, PR-AUC, precisão, recall, F1, melhor F1) |
+| Visualizar anomalias encontradas | `anomalias_roc_pr.png`, `anomalias_pca.png`, `anomalias_perfil.png`, varreduras |
+| Documentar código e resultados | `reports/relatorio.md` e README |
 
 ## Limitações
 
@@ -173,6 +245,8 @@ docs/            # auditoria da resolução oficial
   natureza, não por erro do modelo.
 - BIC e AIC discordam (k=2 vs k=10): o critério escolhe complexidade, o domínio escolhe 3 —
   decisão documentada, não automática.
+- O Optuna usa orçamento finito de trials e TPE estocástico (semente fixa); neste dataset pequeno
+  a grade exaustiva confirma o ótimo encontrado.
 - Acurácia alinhada usa o húngaro, que é o teto do agrupamento; ARI e NMI são as métricas
   independentes.
 - No Pulsar, "pulsar = anomalia" é convenção do desafio; o problema é desbalanceado (9,16%) e

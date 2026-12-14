@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import matplotlib
@@ -15,6 +16,23 @@ import seaborn as sns  # noqa: E402
 from sklearn.metrics import precision_recall_curve, roc_curve  # noqa: E402
 
 PALETA = "tab10"
+
+APELIDOS_IRIS = {
+    "sepal length (cm)": "comprimento sépala",
+    "sepal width (cm)": "largura sépala",
+    "petal length (cm)": "comprimento pétala",
+    "petal width (cm)": "largura pétala",
+}
+APELIDOS_PULSAR = {
+    "Mean of the integrated profile": "Média perfil",
+    "Standard deviation of the integrated profile": "Desvio perfil",
+    "Excess kurtosis of the integrated profile": "Curtose perfil",
+    "Skewness of the integrated profile": "Assimetria perfil",
+    "Mean of the DM-SNR curve": "Média DM-SNR",
+    "Standard deviation of the DM-SNR curve": "Desvio DM-SNR",
+    "Excess kurtosis of the DM-SNR curve": "Curtose DM-SNR",
+    "Skewness of the DM-SNR curve": "Assimetria DM-SNR",
+}
 
 
 def _salvar(fig: plt.Figure, caminho: Path) -> Path:
@@ -172,5 +190,243 @@ def anomalias_perfil(tabela: pd.DataFrame, caminho: Path) -> Path:
     ax.set_title("Perfil das anomalias detectadas pelo LOF (desvio padronizado)")
     ax.set_xlabel("média das anomalias − média do resto (em desvios-padrão)")
     ax.tick_params(axis="y", labelsize=8)
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
+def iris_eda(flores: pd.DataFrame, colunas: Sequence[str], caminho: Path) -> Path:
+    """Boxplots padronizados e matriz de correlação das medidas do Iris (sem rótulos)."""
+    dados = flores[list(colunas)].astype(float)
+    padronizado = (dados - dados.mean()) / dados.std(ddof=0)
+    padronizado = padronizado.rename(columns=APELIDOS_IRIS)
+    fig, eixos = plt.subplots(1, 2, figsize=(13, 4.6))
+    sns.boxplot(data=padronizado, orient="h", ax=eixos[0], color="#9ecae1", width=0.55)
+    sns.stripplot(data=padronizado, orient="h", ax=eixos[0], color="#1f4e79", size=2.5, alpha=0.5)
+    eixos[0].axvline(0, color="#555", linestyle=":", linewidth=0.8)
+    eixos[0].set_title("Medidas padronizadas (z-score) — distribuição e caudas")
+    eixos[0].set_xlabel("z-score")
+    eixos[0].set_ylabel("")
+    correlacao = dados.corr()
+    correlacao.index = [APELIDOS_IRIS[c] for c in correlacao.index]
+    correlacao.columns = [APELIDOS_IRIS[c] for c in correlacao.columns]
+    sns.heatmap(
+        correlacao,
+        annot=True,
+        fmt=".2f",
+        cmap="vlag",
+        vmin=-1,
+        vmax=1,
+        square=True,
+        ax=eixos[1],
+        cbar_kws={"label": "Pearson"},
+    )
+    eixos[1].set_title("Correlação entre as quatro medidas")
+    eixos[1].set_xlabel("")
+    eixos[1].set_ylabel("")
+    fig.suptitle("Iris — análise exploratória sem usar os rótulos")
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
+def pulsar_distribuicoes(pulsar: pd.DataFrame, features: Sequence[str], caminho: Path) -> Path:
+    """Histogramas das 8 features do Pulsar (contagem em escala log)."""
+    fig, eixos = plt.subplots(2, 4, figsize=(15, 6.5))
+    for ax, coluna in zip(eixos.flat, features, strict=True):
+        valores = pulsar[coluna].to_numpy(dtype=float)
+        baixo, alto = np.quantile(valores, [0.005, 0.995])
+        recorte = np.clip(valores, baixo, alto)
+        ax.hist(recorte, bins=55, color="#4c72b0", alpha=0.9, log=True)
+        mediana = float(np.median(valores))
+        ax.axvline(mediana, color="#d62728", linestyle="--", linewidth=1)
+        ax.set_title(APELIDOS_PULSAR.get(coluna, coluna), fontsize=10)
+        ax.set_ylabel("contagem (log)" if ax in eixos[:, 0] else "")
+        ax.tick_params(labelsize=8)
+    fig.suptitle(
+        "Pulsar — distribuições das 8 features (corte visual 0,5%–99,5%; linha = mediana)",
+        fontsize=13,
+    )
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
+def pulsar_correlacao(pulsar: pd.DataFrame, features: Sequence[str], caminho: Path) -> Path:
+    """Mapa de calor da correlação de Pearson entre as 8 features do Pulsar."""
+    correlacao = pulsar[list(features)].astype(float).corr()
+    correlacao.index = [APELIDOS_PULSAR.get(c, c) for c in correlacao.index]
+    correlacao.columns = [APELIDOS_PULSAR.get(c, c) for c in correlacao.columns]
+    fig, ax = plt.subplots(figsize=(9, 7))
+    sns.heatmap(
+        correlacao,
+        annot=True,
+        fmt=".2f",
+        cmap="vlag",
+        vmin=-1,
+        vmax=1,
+        square=True,
+        ax=ax,
+        annot_kws={"size": 8},
+        cbar_kws={"label": "Pearson"},
+    )
+    ax.set_title("Pulsar — correlação entre as 8 features (sem usar target_class)")
+    ax.tick_params(axis="y", rotation=0, labelsize=8)
+    ax.tick_params(axis="x", labelsize=8)
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
+def gmm_optuna(
+    tabela_livre: pd.DataFrame,
+    tabela_k3: pd.DataFrame,
+    caminho: Path,
+) -> Path:
+    """Histórico do Optuna no estudo livre e BIC por covariância no estudo k=3."""
+    fig, eixos = plt.subplots(1, 2, figsize=(13.5, 4.8))
+
+    ax = eixos[0]
+    sns.scatterplot(
+        data=tabela_livre,
+        x="trial",
+        y="bic",
+        hue="covariance_type",
+        palette=PALETA,
+        s=34,
+        alpha=0.85,
+        ax=ax,
+    )
+    ax.plot(
+        tabela_livre["trial"],
+        tabela_livre["melhor_ate_aqui"],
+        color="#222",
+        linewidth=1.4,
+        linestyle="--",
+        label="melhor até o trial",
+    )
+    melhor = tabela_livre.loc[tabela_livre["bic"].idxmin()]
+    ax.scatter(
+        [melhor["trial"]],
+        [melhor["bic"]],
+        marker="*",
+        s=180,
+        color="#d62728",
+        zorder=5,
+        label=f"melhor: BIC {melhor['bic']:.2f}",
+    )
+    ax.annotate(
+        f"k={int(melhor['n_components'])}, {melhor['covariance_type']}",
+        (melhor["trial"], melhor["bic"]),
+        textcoords="offset points",
+        xytext=(8, 10),
+        fontsize=8,
+        color="#d62728",
+    )
+    ax.set_title("Optuna — estudo livre (k=1..10), objetivo: minimizar BIC")
+    ax.set_xlabel("trial")
+    ax.set_ylabel("BIC (menor é melhor)")
+    ax.legend(fontsize=7, frameon=False, loc="upper right")
+
+    ax = eixos[1]
+    ordem = sorted(str(c) for c in tabela_k3["covariance_type"].unique())
+    sns.boxplot(
+        data=tabela_k3,
+        x="covariance_type",
+        y="bic",
+        order=ordem,
+        ax=ax,
+        color="#d9d9d9",
+        width=0.55,
+        showfliers=False,
+    )
+    sns.stripplot(
+        data=tabela_k3,
+        x="covariance_type",
+        y="bic",
+        hue="covariance_type",
+        order=ordem,
+        palette=PALETA,
+        legend=False,
+        ax=ax,
+        size=4,
+        alpha=0.7,
+        jitter=0.18,
+    )
+    melhor3 = tabela_k3.loc[tabela_k3["bic"].idxmin()]
+    ax.scatter(
+        [ordem.index(str(melhor3["covariance_type"]))],
+        [melhor3["bic"]],
+        marker="*",
+        s=180,
+        color="#d62728",
+        zorder=5,
+    )
+    ax.set_title("Optuna — k=3 fixo (domínio), BIC por covariância")
+    ax.set_xlabel("tipo de covariância")
+    ax.set_ylabel("BIC (menor é melhor)")
+    fig.tight_layout()
+    return _salvar(fig, caminho)
+
+
+def anomalias_pca(
+    coords: np.ndarray,
+    variancia: np.ndarray,
+    y_true: np.ndarray,
+    scores_lof: np.ndarray,
+    contaminacao: float,
+    caminho: Path,
+) -> Path:
+    """PCA 2D do Pulsar: classes reais à esquerda, anomalias marcadas pelo LOF à direita."""
+    limiar = float(np.quantile(scores_lof, 1 - contaminacao))
+    anomalias = scores_lof >= limiar
+    fig, eixos = plt.subplots(1, 2, figsize=(13.5, 5.4), sharex=True, sharey=True)
+
+    ax = eixos[0]
+    normais = y_true == 0
+    pulsares = y_true == 1
+    ax.scatter(
+        coords[normais, 0],
+        coords[normais, 1],
+        s=5,
+        alpha=0.25,
+        color="#9aa0a6",
+        linewidths=0,
+        label=f"não-pulsar (n={int(normais.sum())})",
+    )
+    ax.scatter(
+        coords[pulsares, 0],
+        coords[pulsares, 1],
+        s=7,
+        alpha=0.75,
+        color="#dd8452",
+        linewidths=0,
+        label=f"pulsar (n={int(pulsares.sum())})",
+    )
+    ax.set_title("Pulsar no plano principal — classes reais (só visualização)")
+    ax.legend(fontsize=8, frameon=False, markerscale=2.5, loc="upper right")
+
+    ax = eixos[1]
+    ax.scatter(
+        coords[~anomalias, 0],
+        coords[~anomalias, 1],
+        s=5,
+        alpha=0.22,
+        color="#9aa0a6",
+        linewidths=0,
+        label=f"normal pelo LOF (n={int((~anomalias).sum())})",
+    )
+    ax.scatter(
+        coords[anomalias, 0],
+        coords[anomalias, 1],
+        s=8,
+        alpha=0.8,
+        color="#c44e52",
+        linewidths=0,
+        label=f"anomalia pelo LOF (n={int(anomalias.sum())})",
+    )
+    ax.set_title(f"Anomalias marcadas pelo LOF (contaminação = {contaminacao:.2%})")
+    ax.legend(fontsize=8, frameon=False, markerscale=2.5, loc="upper right")
+
+    for ax in eixos:
+        ax.set_xlabel(f"PC1 ({variancia[0] * 100:.1f}% da variância)")
+        ax.set_ylabel(f"PC2 ({variancia[1] * 100:.1f}% da variância)")
+    fig.suptitle("Detecção de anomalias no Pulsar: onde estão os pulsares e o que o LOF marca")
     fig.tight_layout()
     return _salvar(fig, caminho)

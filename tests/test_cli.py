@@ -21,6 +21,10 @@ class TestPipeline:
         for chave in (
             "relatorio",
             "gmm_varredura",
+            "gmm_otimizacao_livre",
+            "gmm_otimizacao_k3",
+            "iris_descritivas",
+            "pulsar_descritivas",
             "anomalias_modelos",
             "anomalias_holdout",
             "anomalias_contaminacao",
@@ -36,6 +40,10 @@ class TestPipeline:
         assert resumo["metricas_gmm_k3"]["acuracia_alinhada"] > 0.95
         assert resumo["metricas_gmm_k3"]["ari"] > 0.85
         assert resumo["metricas_kmeans"]["ari"] < resumo["metricas_gmm_k3"]["ari"]
+        assert resumo["optuna_livre"]["n_components"] == 2
+        assert resumo["optuna_livre"]["covariance_type"] == "full"
+        assert resumo["optuna_k3"]["covariance_type"] == "full"
+        assert resumo["optuna_livre"]["direcao"] == "minimize"
 
     def test_resumo_anomalias(self, rodada):
         _, resumo = rodada
@@ -51,14 +59,19 @@ class TestPipeline:
         for secao in (
             "## Resumo",
             "## Parte 1 — GMM nas flores (Iris)",
+            "### Dataset e EDA",
+            "### Otimização de hiperparâmetros com Optuna",
             "## Parte 2 — Detecção de anomalias no Pulsar",
             "### Seleção de modelo",
             "### Comparação dos modelos",
+            "### Visualização das anomalias marcadas pelo LOF",
             "### Generalização (holdout 70/30)",
             "### Ponto de operação (LOF)",
             "## Limitações",
         ):
             assert secao in texto
+        assert "Optuna" in texto
+        assert "reg_covar" in texto
 
     def test_pulsar_inexistente(self, tmp_path):
         with pytest.raises(FileNotFoundError):
@@ -71,6 +84,7 @@ class TestCli:
         saida = capsys.readouterr().out
         assert codigo == 0
         assert "GMM: BIC escolhe k=2" in saida
+        assert "Optuna:" in saida
         assert "ROC-AUC=" in saida
         assert "relatório:" in saida
 
@@ -78,6 +92,10 @@ class TestCli:
         assert main(["--raiz", str(tmp_path), "--pulsar", "nao_existe.csv"]) == 2
         assert "erro" in capsys.readouterr().out
 
+    def test_main_com_n_trials_invalido(self, tmp_path, capsys):
+        assert main(["--raiz", str(tmp_path), "--pulsar", str(PULSAR), "--n-trials", "0"]) == 2
+        assert "erro" in capsys.readouterr().out
+
     def test_versao(self, capsys):
         assert main(["--version"]) == 0
-        assert "0.1.0" in capsys.readouterr().out
+        assert "0.2.0" in capsys.readouterr().out
